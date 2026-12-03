@@ -6,6 +6,7 @@ import {
   Image,
   Pressable,
   SafeAreaView,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -24,12 +25,13 @@ export default function App() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [total, setTotal] = useState(0);
+  const [selectedArtwork, setSelectedArtwork] =
+    useState<Artwork | null>(null);
 
   const requestId = useRef(0);
 
   const hasMore = artworks.length < total;
 
-  // Load the first artworks when the app opens
   useEffect(() => {
     async function loadArtworks() {
       const currentRequest = ++requestId.current;
@@ -59,12 +61,12 @@ export default function App() {
     };
   }, []);
 
-  // Search for artworks
   async function handleSearch() {
     const currentRequest = ++requestId.current;
 
     setSearching(true);
     setError("");
+    setSelectedArtwork(null);
 
     try {
       const result = await searchArtworks(
@@ -88,7 +90,6 @@ export default function App() {
     }
   }
 
-  // Load the next page of artworks
   async function handleLoadMore() {
     if (loadingMore || !hasMore) {
       return;
@@ -133,6 +134,88 @@ export default function App() {
     );
   }
 
+  // Artwork detail screen
+  if (selectedArtwork) {
+    const artwork = selectedArtwork;
+
+    return (
+      <SafeAreaView style={styles.container}>
+        <Pressable
+          style={styles.backButton}
+          onPress={() => setSelectedArtwork(null)}
+          accessibilityRole="button"
+          accessibilityLabel="Go back to artwork list"
+        >
+          <Text style={styles.backButtonText}>← Back to gallery</Text>
+        </Pressable>
+
+        <ScrollView>
+          {artwork.images?.web?.url ? (
+            <Image
+              source={{ uri: artwork.images.web.url }}
+              style={styles.detailImage}
+              resizeMode="contain"
+              accessibilityLabel={`Large image of ${artwork.title}`}
+            />
+          ) : (
+            <View style={styles.noImage}>
+              <Text>Image not available</Text>
+            </View>
+          )}
+
+          <Text style={styles.detailTitle}>
+            {artwork.title}
+          </Text>
+
+          <Text style={styles.detailArtist}>
+            {artwork.creators?.[0]?.description || "Unknown artist"}
+          </Text>
+
+          {artwork.creation_date ? (
+            <View style={styles.infoSection}>
+              <Text style={styles.infoLabel}>Creation date</Text>
+              <Text style={styles.infoValue}>
+                {artwork.creation_date}
+              </Text>
+            </View>
+          ) : null}
+
+          {artwork.current_location ? (
+            <View style={styles.infoSection}>
+              <Text style={styles.infoLabel}>Current location</Text>
+              <Text style={styles.infoValue}>
+                {artwork.current_location}
+              </Text>
+            </View>
+          ) : null}
+
+          {artwork.tombstone ? (
+            <View style={styles.infoSection}>
+              <Text style={styles.infoLabel}>About this artwork</Text>
+              <Text style={styles.infoValue}>
+                {artwork.tombstone}
+              </Text>
+            </View>
+          ) : null}
+
+          {artwork.url ? (
+            <View style={styles.infoSection}>
+              <Text style={styles.infoLabel}>Museum website</Text>
+              <Text style={styles.infoValue}>
+                {artwork.url}
+              </Text>
+            </View>
+          ) : null}
+
+          <Text style={styles.source}>
+            Data source: Cleveland Museum of Art
+          </Text>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  // Main gallery screen
   return (
     <SafeAreaView style={styles.container}>
       <Text style={styles.heading}>Pocket Gallery</Text>
@@ -175,7 +258,12 @@ export default function App() {
         data={artworks}
         keyExtractor={(item) => String(item.id)}
         renderItem={({ item }) => (
-          <View style={styles.card}>
+          <Pressable
+            style={styles.card}
+            onPress={() => setSelectedArtwork(item)}
+            accessibilityRole="button"
+            accessibilityLabel={`View details for ${item.title}`}
+          >
             {item.images?.web?.url ? (
               <Image
                 source={{ uri: item.images.web.url }}
@@ -198,7 +286,11 @@ export default function App() {
                 {item.creation_date}
               </Text>
             ) : null}
-          </View>
+
+            <Text style={styles.viewDetails}>
+              Tap to view details →
+            </Text>
+          </Pressable>
         )}
         ListEmptyComponent={
           <Text style={styles.emptyText}>
@@ -216,9 +308,7 @@ export default function App() {
                 accessibilityRole="button"
                 accessibilityLabel="Load more artworks"
               >
-                <Text style={styles.buttonText}>
-                  Load More
-                </Text>
+                <Text style={styles.buttonText}>Load More</Text>
               </Pressable>
             ) : artworks.length > 0 ? (
               <Text style={styles.endText}>
@@ -343,5 +433,66 @@ const styles = StyleSheet.create({
     color: "#555",
     textAlign: "center",
     paddingVertical: 8,
+  },
+  backButton: {
+    backgroundColor: "#333",
+    padding: 12,
+    borderRadius: 10,
+    alignSelf: "flex-start",
+    marginBottom: 12,
+    minHeight: 48,
+    justifyContent: "center",
+  },
+  backButtonText: {
+    color: "white",
+    fontSize: 16,
+    fontWeight: "bold",
+  },
+  detailImage: {
+    width: "100%",
+    height: 320,
+    backgroundColor: "white",
+    borderRadius: 12,
+  },
+  noImage: {
+    height: 200,
+    backgroundColor: "#eee",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  detailTitle: {
+    fontSize: 26,
+    fontWeight: "bold",
+    marginTop: 20,
+    color: "#222",
+  },
+  detailArtist: {
+    fontSize: 18,
+    color: "#555",
+    marginTop: 8,
+    marginBottom: 16,
+  },
+  infoSection: {
+    backgroundColor: "white",
+    padding: 14,
+    borderRadius: 10,
+    marginBottom: 12,
+  },
+  infoLabel: {
+    fontSize: 15,
+    fontWeight: "bold",
+    color: "#333",
+    marginBottom: 6,
+  },
+  infoValue: {
+    fontSize: 16,
+    color: "#555",
+    lineHeight: 24,
+  },
+  viewDetails: {
+    color: "#333",
+    fontSize: 14,
+    fontWeight: "bold",
+    marginTop: 12,
   },
 });
