@@ -25,11 +25,16 @@ interface MuseumResponse {
   data: Artwork[];
 }
 
+export interface ArtworkSearchResult {
+  artworks: Artwork[];
+  total: number;
+}
+
 export async function searchArtworks(
   searchTerm = "",
   limit = 20,
   skip = 0
-): Promise<Artwork[]> {
+): Promise<ArtworkSearchResult> {
   const params = new URLSearchParams();
 
   params.append("has_image", "1");
@@ -45,10 +50,13 @@ export async function searchArtworks(
   );
 
   if (!response.ok) {
-    throw new Error("Could not load artworks from the museum.");
+    throw new Error("Could not load artworks.");
   }
 
   const result: MuseumResponse = await response.json();
 
-  return result.data;
+  return {
+    artworks: result.data,
+    total: result.info.total,
+  };
 }
