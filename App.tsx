@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Switch,
   FlatList,
   Image,
   Pressable,
@@ -22,6 +23,8 @@ import {
   removeFavourite,
 } from "./db/favourites";
 
+import { getSettings, updateSettings } from "./db/settings";
+
 const PAGE_SIZE = 20;
 
 function convertSavedArtwork(item: {
@@ -37,9 +40,7 @@ function convertSavedArtwork(item: {
   return {
     id: item.id,
     title: item.title,
-    creators: item.artist
-      ? [{ description: item.artist }]
-      : [],
+    creators: item.artist ? [{ description: item.artist }] : [],
     images: item.imageUrl
       ? { web: { url: item.imageUrl } }
       : undefined,
@@ -66,7 +67,11 @@ export default function App() {
   const [total, setTotal] = useState(0);
   const [selectedArtwork, setSelectedArtwork] =
     useState<Artwork | null>(null);
+
   const [showFavourites, setShowFavourites] = useState(false);
+  const [highContrast, setHighContrast] = useState(false);
+  const [dataSaver, setDataSaver] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
 
   const requestId = useRef(0);
 
@@ -75,6 +80,12 @@ export default function App() {
     ? savedArtworks
     : artworks;
 
+  const backgroundColor = highContrast ? "#000000" : "#f5f2ed";
+  const textColor = highContrast ? "#ffffff" : "#222222";
+  const cardColor = highContrast ? "#222222" : "#ffffff";
+  const buttonColor = highContrast ? "#ffffff" : "#333333";
+  const buttonTextColor = highContrast ? "#000000" : "#ffffff";
+
   async function refreshFavourites() {
     const saved = await getFavourites();
 
@@ -82,6 +93,7 @@ export default function App() {
     setSavedArtworks(saved.map(convertSavedArtwork));
   }
 
+  // Load artworks
   useEffect(() => {
     async function loadArtworks() {
       const currentRequest = ++requestId.current;
@@ -111,6 +123,22 @@ export default function App() {
     };
   }, []);
 
+  // Load saved settings
+  useEffect(() => {
+    async function loadSettings() {
+      try {
+        const settings = await getSettings();
+        setHighContrast(settings.highContrast);
+        setDataSaver(settings.dataSaver);
+      } catch (error) {
+        console.log("Could not load settings:", error);
+      }
+    }
+
+    loadSettings();
+  }, []);
+
+  // Load saved favourites
   useEffect(() => {
     async function loadSavedFavourites() {
       try {
@@ -134,7 +162,7 @@ export default function App() {
     try {
       const result = await searchArtworks(
         searchText,
-        PAGE_SIZE,
+        dataSaver ? 10 : PAGE_SIZE,
         0
       );
 
@@ -166,7 +194,7 @@ export default function App() {
     try {
       const result = await searchArtworks(
         searchText,
-        PAGE_SIZE,
+        dataSaver ? 10 : PAGE_SIZE,
         artworks.length
       );
 
@@ -213,11 +241,98 @@ export default function App() {
     }
   }
 
+  // Save settings to SQLite
+  async function handleSettingsChange(
+    newHighContrast: boolean,
+    newDataSaver: boolean
+  ) {
+    setHighContrast(newHighContrast);
+    setDataSaver(newDataSaver);
+
+    try {
+      await updateSettings(newHighContrast, newDataSaver);
+    } catch (error) {
+      console.log("Could not save settings:", error);
+      setError("Could not save settings. Please try again.");
+    }
+  }
+
+  // Settings screen
+  if (showSettings) {
+    return (
+      <SafeAreaView
+        style={[styles.container, { backgroundColor }]}
+      >
+        <Pressable
+          style={[styles.backButton, { backgroundColor: buttonColor }]}
+          onPress={() => setShowSettings(false)}
+          accessibilityRole="button"
+          accessibilityLabel="Back to gallery"
+        >
+          <Text style={[styles.buttonText, { color: buttonTextColor }]}>
+            ← Back to Gallery
+          </Text>
+        </Pressable>
+
+        <Text style={[styles.heading, { color: textColor }]}>
+          Settings
+        </Text>
+
+        <View style={[styles.settingCard, { backgroundColor: cardColor }]}>
+          <View style={styles.settingRow}>
+            <View style={styles.settingTextContainer}>
+              <Text style={[styles.settingTitle, { color: textColor }]}>
+                High Contrast
+              </Text>
+              <Text style={[styles.settingDescription, { color: textColor }]}>
+                Use stronger colours to make the app easier to read.
+              </Text>
+            </View>
+
+            <Switch
+              value={highContrast}
+              onValueChange={(value) =>
+                handleSettingsChange(value, dataSaver)
+              }
+              accessibilityLabel="High Contrast"
+            />
+          </View>
+        </View>
+
+        <View style={[styles.settingCard, { backgroundColor: cardColor }]}>
+          <View style={styles.settingRow}>
+            <View style={styles.settingTextContainer}>
+              <Text style={[styles.settingTitle, { color: textColor }]}>
+                Data Saver
+              </Text>
+              <Text style={[styles.settingDescription, { color: textColor }]}>
+                Load fewer artworks per page to reduce data usage.
+              </Text>
+            </View>
+
+            <Switch
+              value={dataSaver}
+              onValueChange={(value) =>
+                handleSettingsChange(highContrast, value)
+              }
+              accessibilityLabel="Data Saver"
+            />
+          </View>
+        </View>
+
+        <Text style={[styles.source, { color: textColor }]}>
+          Settings are saved on this device.
+        </Text>
+      </SafeAreaView>
+    );
+  }
+
+  // Loading screen
   if (loading) {
     return (
-      <View style={styles.center}>
+      <View style={[styles.center, { backgroundColor }]}>
         <ActivityIndicator size="large" />
-        <Text>Loading artworks...</Text>
+        <Text style={{ color: textColor }}>Loading artworks...</Text>
       </View>
     );
   }
@@ -228,14 +343,16 @@ export default function App() {
     const isFavourite = favouriteIds.includes(artwork.id);
 
     return (
-      <SafeAreaView style={styles.container}>
+      <SafeAreaView
+        style={[styles.container, { backgroundColor }]}
+      >
         <Pressable
-          style={styles.backButton}
+          style={[styles.backButton, { backgroundColor: buttonColor }]}
           onPress={() => setSelectedArtwork(null)}
           accessibilityRole="button"
           accessibilityLabel="Go back to artwork list"
         >
-          <Text style={styles.backButtonText}>
+          <Text style={[styles.backButtonText, { color: buttonTextColor }]}>
             ← Back to gallery
           </Text>
         </Pressable>
@@ -254,17 +371,18 @@ export default function App() {
             </View>
           )}
 
-          <Text style={styles.detailTitle}>
+          <Text style={[styles.detailTitle, { color: textColor }]}>
             {artwork.title}
           </Text>
 
-          <Text style={styles.detailArtist}>
+          <Text style={[styles.detailArtist, { color: textColor }]}>
             {artwork.creators?.[0]?.description || "Unknown artist"}
           </Text>
 
           <Pressable
             style={[
               styles.favouriteButton,
+              { backgroundColor: buttonColor },
               isFavourite && styles.removeFavouriteButton,
             ]}
             onPress={() => toggleFavourite(artwork)}
@@ -276,7 +394,7 @@ export default function App() {
                 : "Save to favourites"
             }
           >
-            <Text style={styles.buttonText}>
+            <Text style={[styles.buttonText, { color: buttonTextColor }]}>
               {favouriteActionLoading
                 ? "Please wait..."
                 : isFavourite
@@ -285,47 +403,53 @@ export default function App() {
             </Text>
           </Pressable>
 
-          {error ? (
-            <Text style={styles.error}>{error}</Text>
-          ) : null}
+          {error ? <Text style={styles.error}>{error}</Text> : null}
 
           {artwork.creation_date ? (
-            <View style={styles.infoSection}>
-              <Text style={styles.infoLabel}>Creation date</Text>
-              <Text style={styles.infoValue}>
+            <View style={[styles.infoSection, { backgroundColor: cardColor }]}>
+              <Text style={[styles.infoLabel, { color: textColor }]}>
+                Creation date
+              </Text>
+              <Text style={[styles.infoValue, { color: textColor }]}>
                 {artwork.creation_date}
               </Text>
             </View>
           ) : null}
 
           {artwork.current_location ? (
-            <View style={styles.infoSection}>
-              <Text style={styles.infoLabel}>Current location</Text>
-              <Text style={styles.infoValue}>
+            <View style={[styles.infoSection, { backgroundColor: cardColor }]}>
+              <Text style={[styles.infoLabel, { color: textColor }]}>
+                Current location
+              </Text>
+              <Text style={[styles.infoValue, { color: textColor }]}>
                 {artwork.current_location}
               </Text>
             </View>
           ) : null}
 
           {artwork.tombstone ? (
-            <View style={styles.infoSection}>
-              <Text style={styles.infoLabel}>About this artwork</Text>
-              <Text style={styles.infoValue}>
+            <View style={[styles.infoSection, { backgroundColor: cardColor }]}>
+              <Text style={[styles.infoLabel, { color: textColor }]}>
+                About this artwork
+              </Text>
+              <Text style={[styles.infoValue, { color: textColor }]}>
                 {artwork.tombstone}
               </Text>
             </View>
           ) : null}
 
           {artwork.url ? (
-            <View style={styles.infoSection}>
-              <Text style={styles.infoLabel}>Museum website</Text>
-              <Text style={styles.infoValue}>
+            <View style={[styles.infoSection, { backgroundColor: cardColor }]}>
+              <Text style={[styles.infoLabel, { color: textColor }]}>
+                Museum website
+              </Text>
+              <Text style={[styles.infoValue, { color: textColor }]}>
                 {artwork.url}
               </Text>
             </View>
           ) : null}
 
-          <Text style={styles.source}>
+          <Text style={[styles.source, { color: textColor }]}>
             Data source: Cleveland Museum of Art
           </Text>
         </ScrollView>
@@ -333,40 +457,65 @@ export default function App() {
     );
   }
 
-  // Main gallery and favourites screen
+  // Main gallery
   return (
-    <SafeAreaView style={styles.container}>
-      <Text style={styles.heading}>Pocket Gallery</Text>
+    <SafeAreaView
+      style={[styles.container, { backgroundColor }]}
+    >
+      <Text style={[styles.heading, { color: textColor }]}>
+        Pocket Gallery
+      </Text>
 
-      <Text style={styles.subtitle}>
+      <Text style={[styles.subtitle, { color: textColor }]}>
         Explore museum artworks
       </Text>
 
-      <Pressable
-        style={styles.favouritesToggle}
-        onPress={() => {
-          setShowFavourites((previous) => !previous);
-          setError("");
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={
-          showFavourites
-            ? "Show gallery"
-            : `Show favourites, ${savedArtworks.length} saved`
-        }
-      >
-        <Text style={styles.buttonText}>
-          {showFavourites
-            ? "← Back to Gallery"
-            : `♥ Favourites (${savedArtworks.length})`}
-        </Text>
-      </Pressable>
+      <View style={styles.topButtons}>
+        <Pressable
+          style={[styles.favouritesToggle, { backgroundColor: buttonColor }]}
+          onPress={() => {
+            setShowFavourites((previous) => !previous);
+            setError("");
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={
+            showFavourites
+              ? "Show gallery"
+              : `Show favourites, ${savedArtworks.length} saved`
+          }
+        >
+          <Text style={[styles.buttonText, { color: buttonTextColor }]}>
+            {showFavourites
+              ? "← Back to Gallery"
+              : `♥ Favourites (${savedArtworks.length})`}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={[styles.settingsButton, { backgroundColor: buttonColor }]}
+          onPress={() => setShowSettings(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Open settings"
+        >
+          <Text style={[styles.buttonText, { color: buttonTextColor }]}>
+            Settings
+          </Text>
+        </Pressable>
+      </View>
 
       {!showFavourites ? (
         <>
           <TextInput
-            style={styles.searchInput}
+            style={[
+              styles.searchInput,
+              {
+                backgroundColor: cardColor,
+                color: textColor,
+                borderColor: textColor,
+              },
+            ]}
             placeholder="Search artworks..."
+            placeholderTextColor={highContrast ? "#cccccc" : "#777777"}
             value={searchText}
             onChangeText={setSearchText}
             onSubmitEditing={handleSearch}
@@ -375,37 +524,35 @@ export default function App() {
           />
 
           <Pressable
-            style={styles.searchButton}
+            style={[styles.searchButton, { backgroundColor: buttonColor }]}
             onPress={handleSearch}
             disabled={searching}
             accessibilityRole="button"
             accessibilityLabel="Search artworks"
           >
-            <Text style={styles.buttonText}>
+            <Text style={[styles.buttonText, { color: buttonTextColor }]}>
               {searching ? "Searching..." : "Search"}
             </Text>
           </Pressable>
 
-          <Text style={styles.resultCount}>
+          <Text style={[styles.resultCount, { color: textColor }]}>
             Showing {artworks.length} of {total} artworks
           </Text>
         </>
       ) : (
-        <Text style={styles.resultCount}>
+        <Text style={[styles.resultCount, { color: textColor }]}>
           Your saved artworks
         </Text>
       )}
 
-      {error ? (
-        <Text style={styles.error}>{error}</Text>
-      ) : null}
+      {error ? <Text style={styles.error}>{error}</Text> : null}
 
       <FlatList
         data={displayedArtworks}
         keyExtractor={(item) => String(item.id)}
         renderItem={({ item }) => (
           <Pressable
-            style={styles.card}
+            style={[styles.card, { backgroundColor: cardColor }]}
             onPress={() => setSelectedArtwork(item)}
             accessibilityRole="button"
             accessibilityLabel={`View details for ${item.title}`}
@@ -419,27 +566,27 @@ export default function App() {
               />
             ) : null}
 
-            <Text style={styles.artworkTitle}>
+            <Text style={[styles.artworkTitle, { color: textColor }]}>
               {item.title}
             </Text>
 
-            <Text style={styles.artist}>
+            <Text style={[styles.artist, { color: textColor }]}>
               {item.creators?.[0]?.description || "Unknown artist"}
             </Text>
 
             {item.creation_date ? (
-              <Text style={styles.date}>
+              <Text style={[styles.date, { color: textColor }]}>
                 {item.creation_date}
               </Text>
             ) : null}
 
-            <Text style={styles.viewDetails}>
+            <Text style={[styles.viewDetails, { color: textColor }]}>
               Tap to view details →
             </Text>
           </Pressable>
         )}
         ListEmptyComponent={
-          <Text style={styles.emptyText}>
+          <Text style={[styles.emptyText, { color: textColor }]}>
             {showFavourites
               ? "You have not saved any artworks yet."
               : "No artworks found. Try another search."}
@@ -452,15 +599,17 @@ export default function App() {
                 <ActivityIndicator size="large" />
               ) : hasMore ? (
                 <Pressable
-                  style={styles.loadMoreButton}
+                  style={[styles.loadMoreButton, { backgroundColor: buttonColor }]}
                   onPress={handleLoadMore}
                   accessibilityRole="button"
                   accessibilityLabel="Load more artworks"
                 >
-                  <Text style={styles.buttonText}>Load More</Text>
+                  <Text style={[styles.buttonText, { color: buttonTextColor }]}>
+                    Load More
+                  </Text>
                 </Pressable>
               ) : artworks.length > 0 ? (
-                <Text style={styles.endText}>
+                <Text style={[styles.endText, { color: textColor }]}>
                   You have reached the end.
                 </Text>
               ) : null}
@@ -469,7 +618,7 @@ export default function App() {
         }
       />
 
-      <Text style={styles.source}>
+      <Text style={[styles.source, { color: textColor }]}>
         Data source: Cleveland Museum of Art
       </Text>
     </SafeAreaView>
@@ -498,12 +647,25 @@ const styles = StyleSheet.create({
     color: "#555",
     marginBottom: 12,
   },
+  topButtons: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 12,
+  },
   favouritesToggle: {
+    flex: 1,
     backgroundColor: "#555",
-    padding: 14,
+    padding: 12,
     borderRadius: 10,
     alignItems: "center",
-    marginBottom: 12,
+    minHeight: 48,
+    justifyContent: "center",
+  },
+  settingsButton: {
+    backgroundColor: "#333",
+    padding: 12,
+    borderRadius: 10,
+    alignItems: "center",
     minHeight: 48,
     justifyContent: "center",
   },
@@ -584,7 +746,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   error: {
-    color: "#a00000",
+    color: "#ff5555",
     marginBottom: 10,
   },
   source: {
@@ -665,5 +827,29 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "bold",
     marginTop: 12,
+  },
+  settingCard: {
+    backgroundColor: "white",
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 14,
+  },
+  settingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  settingTextContainer: {
+    flex: 1,
+  },
+  settingTitle: {
+    fontSize: 18,
+    fontWeight: "bold",
+    marginBottom: 6,
+  },
+  settingDescription: {
+    fontSize: 14,
+    lineHeight: 21,
   },
 });
