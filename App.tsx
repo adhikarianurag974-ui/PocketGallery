@@ -1,4 +1,3 @@
-
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -74,8 +73,10 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
 
   const requestId = useRef(0);
+  const abortController = useRef<AbortController | null>(null);
 
   const hasMore = artworks.length < total;
+
   const displayedArtworks = showFavourites
     ? savedArtworks
     : artworks;
@@ -95,11 +96,19 @@ export default function App() {
 
   // Load artworks
   useEffect(() => {
+    const controller = new AbortController();
+    abortController.current = controller;
+
     async function loadArtworks() {
       const currentRequest = ++requestId.current;
 
       try {
-        const result = await searchArtworks("", PAGE_SIZE, 0);
+        const result = await searchArtworks(
+          "",
+          PAGE_SIZE,
+          0,
+          controller.signal
+        );
 
         if (currentRequest === requestId.current) {
           setArtworks(result.artworks);
@@ -120,6 +129,8 @@ export default function App() {
 
     return () => {
       requestId.current++;
+      controller.abort();
+      abortController.current = null;
     };
   }, []);
 
@@ -151,10 +162,17 @@ export default function App() {
     loadSavedFavourites();
   }, []);
 
+  // Search artworks
   async function handleSearch() {
+    abortController.current?.abort();
+
+    const controller = new AbortController();
+    abortController.current = controller;
+
     const currentRequest = ++requestId.current;
 
     setSearching(true);
+    setLoadingMore(false);
     setError("");
     setShowFavourites(false);
     setSelectedArtwork(null);
@@ -163,15 +181,19 @@ export default function App() {
       const result = await searchArtworks(
         searchText,
         dataSaver ? 10 : PAGE_SIZE,
-        0
+        0,
+        controller.signal
       );
 
       if (currentRequest === requestId.current) {
         setArtworks(result.artworks);
         setTotal(result.total);
       }
-    } catch {
-      if (currentRequest === requestId.current) {
+    } catch (error) {
+      if (
+        currentRequest === requestId.current &&
+        !(error instanceof Error && error.name === "AbortError")
+      ) {
         setError("Search failed. Please try again.");
       }
     } finally {
@@ -181,10 +203,16 @@ export default function App() {
     }
   }
 
+  // Load more artworks
   async function handleLoadMore() {
     if (loadingMore || !hasMore || showFavourites) {
       return;
     }
+
+    abortController.current?.abort();
+
+    const controller = new AbortController();
+    abortController.current = controller;
 
     const currentRequest = ++requestId.current;
 
@@ -195,7 +223,8 @@ export default function App() {
       const result = await searchArtworks(
         searchText,
         dataSaver ? 10 : PAGE_SIZE,
-        artworks.length
+        artworks.length,
+        controller.signal
       );
 
       if (currentRequest === requestId.current) {
@@ -203,10 +232,14 @@ export default function App() {
           ...previous,
           ...result.artworks,
         ]);
+
         setTotal(result.total);
       }
-    } catch {
-      if (currentRequest === requestId.current) {
+    } catch (error) {
+      if (
+        currentRequest === requestId.current &&
+        !(error instanceof Error && error.name === "AbortError")
+      ) {
         setError("Could not load more artworks. Please try again.");
       }
     } finally {
@@ -216,6 +249,7 @@ export default function App() {
     }
   }
 
+  // Add or remove favourite
   async function toggleFavourite(artwork: Artwork) {
     if (favouriteActionLoading) {
       return;
@@ -284,6 +318,7 @@ export default function App() {
               <Text style={[styles.settingTitle, { color: textColor }]}>
                 High Contrast
               </Text>
+
               <Text style={[styles.settingDescription, { color: textColor }]}>
                 Use stronger colours to make the app easier to read.
               </Text>
@@ -305,6 +340,7 @@ export default function App() {
               <Text style={[styles.settingTitle, { color: textColor }]}>
                 Data Saver
               </Text>
+
               <Text style={[styles.settingDescription, { color: textColor }]}>
                 Load fewer artworks per page to reduce data usage.
               </Text>
@@ -410,6 +446,7 @@ export default function App() {
               <Text style={[styles.infoLabel, { color: textColor }]}>
                 Creation date
               </Text>
+
               <Text style={[styles.infoValue, { color: textColor }]}>
                 {artwork.creation_date}
               </Text>
@@ -421,6 +458,7 @@ export default function App() {
               <Text style={[styles.infoLabel, { color: textColor }]}>
                 Current location
               </Text>
+
               <Text style={[styles.infoValue, { color: textColor }]}>
                 {artwork.current_location}
               </Text>
@@ -432,6 +470,7 @@ export default function App() {
               <Text style={[styles.infoLabel, { color: textColor }]}>
                 About this artwork
               </Text>
+
               <Text style={[styles.infoValue, { color: textColor }]}>
                 {artwork.tombstone}
               </Text>
@@ -443,6 +482,7 @@ export default function App() {
               <Text style={[styles.infoLabel, { color: textColor }]}>
                 Museum website
               </Text>
+
               <Text style={[styles.infoValue, { color: textColor }]}>
                 {artwork.url}
               </Text>
@@ -599,7 +639,10 @@ export default function App() {
                 <ActivityIndicator size="large" />
               ) : hasMore ? (
                 <Pressable
-                  style={[styles.loadMoreButton, { backgroundColor: buttonColor }]}
+                  style={[
+                    styles.loadMoreButton,
+                    { backgroundColor: buttonColor },
+                  ]}
                   onPress={handleLoadMore}
                   accessibilityRole="button"
                   accessibilityLabel="Load more artworks"

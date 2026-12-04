@@ -4,14 +4,8 @@ const BASE_URL = "https://openaccess-api.clevelandart.org";
 export interface Artwork {
   id: number;
   title: string;
-  creators?: {
-    description?: string;
-  }[];
-  images?: {
-    web?: {
-      url?: string;
-    };
-  };
+  creators?: { description?: string }[];
+  images?: { web?: { url?: string } };
   creation_date?: string;
   current_location?: string;
   tombstone?: string;
@@ -19,9 +13,7 @@ export interface Artwork {
 }
 
 interface MuseumResponse {
-  info: {
-    total: number;
-  };
+  info: { total: number };
   data: Artwork[];
 }
 
@@ -33,7 +25,8 @@ export interface ArtworkSearchResult {
 export async function searchArtworks(
   searchTerm = "",
   limit = 20,
-  skip = 0
+  skip = 0,
+  signal?: AbortSignal
 ): Promise<ArtworkSearchResult> {
   const params = new URLSearchParams();
 
@@ -46,7 +39,8 @@ export async function searchArtworks(
   }
 
   const response = await fetch(
-    `${BASE_URL}/api/artworks/?${params.toString()}`
+    `${BASE_URL}/api/artworks/?${params.toString()}`,
+    { signal }
   );
 
   if (!response.ok) {
