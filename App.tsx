@@ -13,24 +13,74 @@ import {
   View,
 } from "react-native";
 
-import { Artwork, searchArtworks } from "./api/museum";
+import { searchArtworks } from "./api/museum";
+import type { Artwork } from "./api/museum";
+
+import {
+  addFavourite,
+  getFavourites,
+  removeFavourite,
+} from "./db/favourites";
 
 const PAGE_SIZE = 20;
 
+function convertSavedArtwork(item: {
+  id: number;
+  title: string;
+  artist: string | null;
+  imageUrl: string | null;
+  creationDate: string | null;
+  currentLocation: string | null;
+  tombstone: string | null;
+  museumUrl: string | null;
+}): Artwork {
+  return {
+    id: item.id,
+    title: item.title,
+    creators: item.artist
+      ? [{ description: item.artist }]
+      : [],
+    images: item.imageUrl
+      ? { web: { url: item.imageUrl } }
+      : undefined,
+    creation_date: item.creationDate ?? undefined,
+    current_location: item.currentLocation ?? undefined,
+    tombstone: item.tombstone ?? undefined,
+    url: item.museumUrl ?? undefined,
+  };
+}
+
 export default function App() {
   const [artworks, setArtworks] = useState<Artwork[]>([]);
+  const [savedArtworks, setSavedArtworks] = useState<Artwork[]>([]);
+  const [favouriteIds, setFavouriteIds] = useState<number[]>([]);
+
   const [loading, setLoading] = useState(true);
   const [searchText, setSearchText] = useState("");
   const [searching, setSearching] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [favouriteActionLoading, setFavouriteActionLoading] =
+    useState(false);
+
   const [error, setError] = useState("");
   const [total, setTotal] = useState(0);
   const [selectedArtwork, setSelectedArtwork] =
     useState<Artwork | null>(null);
+  const [showFavourites, setShowFavourites] = useState(false);
 
   const requestId = useRef(0);
 
   const hasMore = artworks.length < total;
+  const displayedArtworks = showFavourites
+    ? savedArtworks
+    : artworks;
+
+  async function refreshFavourites() {
+    const saved = await getFavourites();
+
+    setFavouriteIds(saved.map((item) => item.id));
+    setSavedArtworks(saved.map(convertSavedArtwork));
+  }
 
   useEffect(() => {
     async function loadArtworks() {
@@ -61,11 +111,24 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    async function loadSavedFavourites() {
+      try {
+        await refreshFavourites();
+      } catch {
+        setError("Could not load saved favourites.");
+      }
+    }
+
+    loadSavedFavourites();
+  }, []);
+
   async function handleSearch() {
     const currentRequest = ++requestId.current;
 
     setSearching(true);
     setError("");
+    setShowFavourites(false);
     setSelectedArtwork(null);
 
     try {
@@ -91,7 +154,7 @@ export default function App() {
   }
 
   async function handleLoadMore() {
-    if (loadingMore || !hasMore) {
+    if (loadingMore || !hasMore || showFavourites) {
       return;
     }
 
@@ -125,6 +188,31 @@ export default function App() {
     }
   }
 
+  async function toggleFavourite(artwork: Artwork) {
+    if (favouriteActionLoading) {
+      return;
+    }
+
+    setFavouriteActionLoading(true);
+    setError("");
+
+    try {
+      const isSaved = favouriteIds.includes(artwork.id);
+
+      if (isSaved) {
+        await removeFavourite(artwork.id);
+      } else {
+        await addFavourite(artwork);
+      }
+
+      await refreshFavourites();
+    } catch {
+      setError("Could not update favourites. Please try again.");
+    } finally {
+      setFavouriteActionLoading(false);
+    }
+  }
+
   if (loading) {
     return (
       <View style={styles.center}>
@@ -137,6 +225,7 @@ export default function App() {
   // Artwork detail screen
   if (selectedArtwork) {
     const artwork = selectedArtwork;
+    const isFavourite = favouriteIds.includes(artwork.id);
 
     return (
       <SafeAreaView style={styles.container}>
@@ -146,7 +235,9 @@ export default function App() {
           accessibilityRole="button"
           accessibilityLabel="Go back to artwork list"
         >
-          <Text style={styles.backButtonText}>← Back to gallery</Text>
+          <Text style={styles.backButtonText}>
+            ← Back to gallery
+          </Text>
         </Pressable>
 
         <ScrollView>
@@ -170,6 +261,33 @@ export default function App() {
           <Text style={styles.detailArtist}>
             {artwork.creators?.[0]?.description || "Unknown artist"}
           </Text>
+
+          <Pressable
+            style={[
+              styles.favouriteButton,
+              isFavourite && styles.removeFavouriteButton,
+            ]}
+            onPress={() => toggleFavourite(artwork)}
+            disabled={favouriteActionLoading}
+            accessibilityRole="button"
+            accessibilityLabel={
+              isFavourite
+                ? "Remove from favourites"
+                : "Save to favourites"
+            }
+          >
+            <Text style={styles.buttonText}>
+              {favouriteActionLoading
+                ? "Please wait..."
+                : isFavourite
+                  ? "♥ Remove from Favourites"
+                  : "♡ Save to Favourites"}
+            </Text>
+          </Pressable>
+
+          {error ? (
+            <Text style={styles.error}>{error}</Text>
+          ) : null}
 
           {artwork.creation_date ? (
             <View style={styles.infoSection}>
@@ -215,7 +333,7 @@ export default function App() {
     );
   }
 
-  // Main gallery screen
+  // Main gallery and favourites screen
   return (
     <SafeAreaView style={styles.container}>
       <Text style={styles.heading}>Pocket Gallery</Text>
@@ -224,38 +342,66 @@ export default function App() {
         Explore museum artworks
       </Text>
 
-      <TextInput
-        style={styles.searchInput}
-        placeholder="Search artworks..."
-        value={searchText}
-        onChangeText={setSearchText}
-        onSubmitEditing={handleSearch}
-        returnKeyType="search"
-        accessibilityLabel="Search artworks"
-      />
-
       <Pressable
-        style={styles.searchButton}
-        onPress={handleSearch}
-        disabled={searching}
+        style={styles.favouritesToggle}
+        onPress={() => {
+          setShowFavourites((previous) => !previous);
+          setError("");
+        }}
         accessibilityRole="button"
-        accessibilityLabel="Search artworks"
+        accessibilityLabel={
+          showFavourites
+            ? "Show gallery"
+            : `Show favourites, ${savedArtworks.length} saved`
+        }
       >
         <Text style={styles.buttonText}>
-          {searching ? "Searching..." : "Search"}
+          {showFavourites
+            ? "← Back to Gallery"
+            : `♥ Favourites (${savedArtworks.length})`}
         </Text>
       </Pressable>
+
+      {!showFavourites ? (
+        <>
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search artworks..."
+            value={searchText}
+            onChangeText={setSearchText}
+            onSubmitEditing={handleSearch}
+            returnKeyType="search"
+            accessibilityLabel="Search artworks"
+          />
+
+          <Pressable
+            style={styles.searchButton}
+            onPress={handleSearch}
+            disabled={searching}
+            accessibilityRole="button"
+            accessibilityLabel="Search artworks"
+          >
+            <Text style={styles.buttonText}>
+              {searching ? "Searching..." : "Search"}
+            </Text>
+          </Pressable>
+
+          <Text style={styles.resultCount}>
+            Showing {artworks.length} of {total} artworks
+          </Text>
+        </>
+      ) : (
+        <Text style={styles.resultCount}>
+          Your saved artworks
+        </Text>
+      )}
 
       {error ? (
         <Text style={styles.error}>{error}</Text>
       ) : null}
 
-      <Text style={styles.resultCount}>
-        Showing {artworks.length} of {total} artworks
-      </Text>
-
       <FlatList
-        data={artworks}
+        data={displayedArtworks}
         keyExtractor={(item) => String(item.id)}
         renderItem={({ item }) => (
           <Pressable
@@ -294,28 +440,32 @@ export default function App() {
         )}
         ListEmptyComponent={
           <Text style={styles.emptyText}>
-            No artworks found. Try another search.
+            {showFavourites
+              ? "You have not saved any artworks yet."
+              : "No artworks found. Try another search."}
           </Text>
         }
         ListFooterComponent={
-          <View style={styles.footer}>
-            {loadingMore ? (
-              <ActivityIndicator size="large" />
-            ) : hasMore ? (
-              <Pressable
-                style={styles.loadMoreButton}
-                onPress={handleLoadMore}
-                accessibilityRole="button"
-                accessibilityLabel="Load more artworks"
-              >
-                <Text style={styles.buttonText}>Load More</Text>
-              </Pressable>
-            ) : artworks.length > 0 ? (
-              <Text style={styles.endText}>
-                You have reached the end.
-              </Text>
-            ) : null}
-          </View>
+          !showFavourites ? (
+            <View style={styles.footer}>
+              {loadingMore ? (
+                <ActivityIndicator size="large" />
+              ) : hasMore ? (
+                <Pressable
+                  style={styles.loadMoreButton}
+                  onPress={handleLoadMore}
+                  accessibilityRole="button"
+                  accessibilityLabel="Load more artworks"
+                >
+                  <Text style={styles.buttonText}>Load More</Text>
+                </Pressable>
+              ) : artworks.length > 0 ? (
+                <Text style={styles.endText}>
+                  You have reached the end.
+                </Text>
+              ) : null}
+            </View>
+          ) : undefined
         }
       />
 
@@ -346,7 +496,16 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 16,
     color: "#555",
-    marginBottom: 16,
+    marginBottom: 12,
+  },
+  favouritesToggle: {
+    backgroundColor: "#555",
+    padding: 14,
+    borderRadius: 10,
+    alignItems: "center",
+    marginBottom: 12,
+    minHeight: 48,
+    justifyContent: "center",
   },
   searchInput: {
     backgroundColor: "white",
@@ -471,6 +630,18 @@ const styles = StyleSheet.create({
     color: "#555",
     marginTop: 8,
     marginBottom: 16,
+  },
+  favouriteButton: {
+    backgroundColor: "#333",
+    padding: 14,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 50,
+    marginBottom: 16,
+  },
+  removeFavouriteButton: {
+    backgroundColor: "#7a3030",
   },
   infoSection: {
     backgroundColor: "white",
